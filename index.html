@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>陸上練習 グループ分け PWA</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#f1f5f9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; background: #f1f5f9; color: #172334; font-family: system-ui, sans-serif; height: 100vh; height: 100dvh; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+header { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+h1 { font-size:22px; margin:0; } h2 { margin:0; font-size:18px; }
+button { font:inherit; color:inherit; cursor:pointer; }
+#reset, #edit-roster, #edit-pace { padding:10px 14px; background:white; border:1px solid #94a3b8; border-radius:8px; }
+#total, #status { font-size:14px; color:#334155; }
+#status { margin:0; flex-shrink:0; }
+#offline-status {font-size:12px;color:#475569; flex-shrink:0;}
+.column-head { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; color:#475569; font-size:12px; font-weight:700; flex-shrink:0; }
+.column-head > div { display:grid; grid-template-columns: 62px 1fr; gap:6px; padding:3px 6px; }
+#board { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch; overflow-y:auto; min-height:0; flex:1; overscroll-behavior:contain; padding:0 2px 3px 0; }
+.pace-column { display:flex; flex-direction:column; min-width:0; gap:4px; }
+.zone { background:white; border:1px solid #cbd5e1; border-radius:8px; }
+#board .zone { display:grid; grid-template-columns:62px minmax(0,1fr); align-items:center; gap:6px; padding:4px 6px; min-height:51px; flex:1 0 auto; }
+#board h2 { font-size:20px; font-variant-numeric:tabular-nums; line-height:1.1; border-right:1px solid #e2e8f0; }
+#board h2 .count { display:block; margin-top:3px; }
+.zone.over { background:#dbeafe; border-color:#2563eb; }
+#other { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:8px; padding:6px 9px; min-height:52px; flex-shrink:0; max-height:20vh; }
+#other h2 { border-right:1px solid #e2e8f0; }
+#other .count { display:block; margin-top:3px; }
+#other .names { overflow-y:auto; max-height:calc(20vh - 14px); }
+#pool { padding:9px; background:#e2e8f0; flex-shrink:0; max-height:32%; display:flex; flex-direction:column; gap:7px; min-height:88px; }
+#pool.over { background:#dbeafe; }
+.names { display:flex; align-content:flex-start; flex-wrap:wrap; gap:5px; min-height:38px; }
+#pool .names { overflow-y:auto; min-height:0; overscroll-behavior:contain; }
+.tag { background:#fef3c7; border:1px solid #d6b45b; border-radius:6px; min-width:52px; min-height:38px; padding:4px 7px; font-size:16px; font-weight:650; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; }
+.tag.selected { outline:3px solid #2563eb; outline-offset:-2px; }
+.tag.ghost { position:fixed; margin:0; z-index:99; pointer-events:none; opacity:.92; box-shadow:0 6px 18px #0003; }
+.tag.source { opacity:.35; }
+.count { font-size:12px; font-weight:normal; color:#475569; }
+@media(max-width:480px) { body {padding:6px;gap:5px;} h1{font-size:18px;} #board{gap:4px;} #board .zone,.column-head > div {grid-template-columns:44px minmax(0,1fr);gap:4px;padding:3px;} #board h2{font-size:16px;} .tag {min-width:42px;font-size:14px;padding:4px;} }
+
+.actions { display:flex; flex-wrap:wrap; gap:6px; }
+dialog { width:min(92vw,480px); max-height:90vh; overflow:auto; border:1px solid #94a3b8; border-radius:12px; padding:18px; color:#172334; }
+dialog::backdrop { background:#17233488; }
+dialog p { font-size:14px; line-height:1.5; }
+#roster-input { display:block; width:100%; min-height:200px; font:inherit; padding:10px; border:1px solid #94a3b8; border-radius:6px; resize:vertical; }
+#roster-error { color:#b91c1c; min-height:1em; }
+.dialog-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.dialog-actions button { padding:10px 14px; border-radius:7px; border:1px solid #94a3b8; background:white; }
+#save-roster { background:#1d4ed8; color:white; border-color:#1d4ed8; }
+.practice { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 10px; flex-shrink:0; }
+.practice label, .pace-fields label { display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:700; color:#475569; min-width:0; }
+.practice .menu { grid-column:1/-1; }
+.practice input, .pace-fields input { min-width:0; width:100%; min-height:36px; font:inherit; font-size:16px; color:#172334; background:white; border:1px solid #94a3b8; border-radius:7px; padding:5px 8px; }
+.pace-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:column; gap:7px; max-height:42vh; overflow-y:auto; padding:2px; }
+.pace-entry { display:flex; align-items:center; gap:5px; min-width:0; }
+.pace-entry input { flex:1; width:0; }
+.pace-entry button { background:white; border:1px solid #94a3b8; border-radius:6px; min-width:36px; min-height:36px; }
+.pace-index { font-size:12px; color:#475569; min-width:20px; text-align:right; }
+#add-pace { margin-top:10px; border:1px solid #94a3b8; background:white; border-radius:7px; padding:9px 12px; }
+#pace-error { color:#b91c1c; min-height:1em; }
+#save-pace { background:#1d4ed8; color:white; border-color:#1d4ed8; }
+@media(max-width:480px){.actions button{padding:6px 8px!important;font-size:13px;} .practice{gap:4px 6px;} }
+</style>
+</head>
+<body>
+<header><div><h1>練習グループ分け</h1><div id="total"></div><div id="offline-status" aria-live="polite">オフライン準備中…</div></div><div class="actions"><button id="edit-pace">ペース設定</button><button id="edit-roster">名簿編集</button><button id="reset">全員リセット</button></div></header>
+<section class="practice" aria-label="練習情報">
+<label>日付<input id="practice-date" type="date"></label>
+<label>場所<input id="practice-place" type="text" placeholder="例：競技場" autocomplete="off"></label>
+<label class="menu">メニュー<input id="practice-menu" type="text" placeholder="例：1000m × 5本（r=200m jog）" autocomplete="off"></label>
+</section>
+<p id="status" aria-live="polite">名前の札を希望タイムまたは別メニューの枠へ移動してください。</p>
+<div class="column-head"><div><span>400 LAP</span><span>選手</span></div><div><span>400 LAP</span><span>選手</span></div></div>
+<div id="board"></div>
+<section class="zone" id="other" data-zone="other"><h2>別メニュー <span class="count"></span></h2><div class="names"></div></section>
+<section class="zone" id="pool" data-zone="pool"><h2>名前置き場 <span class="count"></span></h2><div class="names"></div></section>
+<dialog id="roster-dialog" aria-labelledby="roster-title">
+<h2 id="roster-title">選手名簿の編集</h2>
+<p>1行に1人ずつ名前を入力してください。Excelの名前の列も貼り付けられます。同姓の場合は姓名などで区別してください。反映した名簿だけをこのブラウザに保存します。</p>
+<label for="roster-input">選手名</label>
+<textarea id="roster-input" rows="10" spellcheck="false"></textarea>
+<p id="roster-error" role="alert"></p>
+<div class="dialog-actions"><button id="cancel-roster" type="button">キャンセル</button><button id="save-roster" type="button">反映する</button></div>
+</dialog>
+<dialog id="pace-dialog" aria-labelledby="pace-title">
+<h2 id="pace-title">400m LAP ペース設定</h2>
+<p>400mのラップタイムを1つずつ秒で入力してください。入力順に左列の上から下、続いて右列の上から下に並びます。不要な枠は「×」で削除できます。</p>
+<div class="pace-fields" id="pace-fields"></div>
+<button id="add-pace" type="button">＋ ペースを追加</button>
+<p id="pace-error" role="alert"></p>
+<div class="dialog-actions"><button id="cancel-pace" type="button">キャンセル</button><button id="save-pace" type="button">反映する</button></div>
+</dialog>
+<script>
+// ここを変更すると、名前や設定タイムを変更できます。
+let athletes = ['佐藤','鈴木','高橋','田中','伊藤','渡辺','山本','中村','小林','加藤','吉田','山田'];
+// 選手名簿のみ端末内に保存。ペースや練習情報・配置は保存しない。
+const ROSTER_KEY = 'track_group_roster_v1';
+let storageWarning = '';
+try {
+  const saved = localStorage.getItem(ROSTER_KEY);
+  if (saved !== null) {
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed) || !parsed.every(name => typeof name === 'string' && name.trim() === name && name.length > 0) || new Set(parsed).size !== parsed.length) {
+      throw new Error('Invalid roster');
+    }
+    athletes = parsed;
+  }
+} catch (error) {
+  storageWarning = '名簿を読み込めませんでした。ブラウザの保存設定を確認してください。';
+}
+let laps = Array.from({length:17}, (_,i) => 68 + 2*i); // 初期設定（秒）
+
+const board = document.getElementById('board');
+const pool = document.getElementById('pool');
+const status = document.getElementById('status');
+const hint = '名前の札を希望タイムまたは別メニューの枠へ移動してください。';
+let selected = null, drag = null, scrollFrame = 0;
+let zones = [];
+function rebuildBoard() {
+  const previous = [...board.querySelectorAll('.zone')].flatMap(zone => [...zone.querySelectorAll('.tag')].map(tag => ({tag, key:zone.dataset.zone})));
+  board.replaceChildren();
+  const times = laps.map(n => `${n}秒`);
+  const columns = [document.createElement('div'), document.createElement('div')];
+  for (const col of columns) { col.className = 'pace-column'; board.append(col); }
+  const split = Math.ceil(times.length/2);
+  const lookup = new Map();
+  for (const [i,time] of times.entries()) {
+    const zone = document.createElement('section');
+    zone.className = 'zone'; zone.dataset.zone = time;
+    const heading = document.createElement('h2'); heading.append(time + ' ');
+    const count = document.createElement('span'); count.className = 'count'; heading.append(count);
+    const names = document.createElement('div'); names.className = 'names';
+    zone.append(heading, names); columns[i < split ? 0 : 1].append(zone);
+    lookup.set(time, names);
+    zone.addEventListener('click', zoneClick);
+  }
+  if (times.length % 2) { const blank = document.createElement('div'); blank.style.cssText = 'min-height:51px;flex:1 0 auto;'; blank.setAttribute('aria-hidden','true'); columns[1].append(blank); }
+  for (const {tag,key} of previous) (lookup.get(key) || pool.querySelector('.names')).append(tag);
+  zones = [...document.querySelectorAll('.zone')];
+  update();
+}
+function zoneClick(e) { if (selected && !e.target.closest('.tag')) place(selected,e.currentTarget); }
+function createTag(name) {
+  const tag = document.createElement('button'); tag.type = 'button'; tag.className = 'tag'; tag.textContent = name;
+  tag.addEventListener('pointerdown', start);
+  tag.addEventListener('pointermove', move);
+  tag.addEventListener('pointerup', finish);
+  tag.addEventListener('pointercancel', cancel);
+  tag.addEventListener('lostpointercapture', cancel);
+  return tag;
+}
+for (const name of athletes) pool.querySelector('.names').append(createTag(name));
+function update() {
+  for (const zone of zones) zone.querySelector('.count').textContent = zone.querySelectorAll('.names > .tag').length + '人';
+  const n = pool.querySelectorAll('.names > .tag').length;
+  document.getElementById('total').textContent = `選択済み ${athletes.length-n}人 / ${athletes.length}人`;
+}
+function select(tag) {
+  if (selected) selected.classList.remove('selected');
+  selected = tag;
+  if (tag) tag.classList.add('selected');
+  status.textContent = tag ? tag.textContent + 'を選択中：移動先の枠をタップしてください。' : hint;
+}
+function place(tag, zone) { zone.querySelector('.names').append(tag); select(null); update(); }
+function target(e) { return document.elementFromPoint(e.clientX, e.clientY)?.closest('.zone'); }
+function start(e) {
+  if (drag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const tag = e.currentTarget, rect = tag.getBoundingClientRect();
+  drag = {tag, id:e.pointerId, x:e.clientX, y:e.clientY, dx:e.clientX-rect.left, dy:e.clientY-rect.top, rect, ghost:null};
+  tag.setPointerCapture(e.pointerId);
+}
+function move(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.ghost && Math.hypot(e.clientX-drag.x,e.clientY-drag.y) < 7) return;
+  if (!drag.ghost) {
+    select(null);
+    drag.ghost = drag.tag.cloneNode(true); drag.ghost.classList.add('ghost');
+    drag.ghost.style.width = drag.rect.width+'px'; drag.ghost.style.height = drag.rect.height+'px';
+    document.body.append(drag.ghost); drag.tag.classList.add('source');
+  }
+  drag.ghost.style.left = e.clientX-drag.dx+'px'; drag.ghost.style.top = e.clientY-drag.dy+'px';
+  drag.clientX=e.clientX; drag.clientY=e.clientY;
+  highlight(e);
+  if (!scrollFrame) scrollFrame=requestAnimationFrame(autoScroll);
+}
+function highlight(e) {
+  const zone=target(e); for (const z of zones) z.classList.toggle('over', z===zone);
+}
+function autoScroll() {
+  scrollFrame=0;
+  if (!drag?.ghost) return;
+  const r=board.getBoundingClientRect(), x=drag.clientX, y=drag.clientY;
+  const edge=48;
+  if (x>=r.left && x<=r.right && y>=r.top && y<=r.bottom) {
+    let speed=0;
+    if (y<r.top+edge) speed=-Math.ceil((r.top+edge-y)/4);
+    else if (y>r.bottom-edge) speed=Math.ceil((y-r.bottom+edge)/4);
+    if (speed) { board.scrollTop+=speed; highlight(drag); }
+  }
+  scrollFrame=requestAnimationFrame(autoScroll);
+}
+function clean() {
+  if (!drag) return;
+  const d = drag; drag = null;
+  cancelAnimationFrame(scrollFrame); scrollFrame=0;
+  d.ghost?.remove(); d.tag.classList.remove('source');
+  for (const z of zones) z.classList.remove('over');
+  if (d.tag.hasPointerCapture(d.id)) d.tag.releasePointerCapture(d.id);
+}
+function finish(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const {tag, ghost} = drag, zone = target(e);
+  clean();
+  if (ghost) { if (zone) place(tag, zone); }
+  else select(selected === tag ? null : tag);
+}
+function cancel(e) { if (drag && e.pointerId===drag.id) clean(); }
+for (const zone of [pool, document.getElementById('other')]) zone.addEventListener('click', zoneClick);
+document.getElementById('reset').addEventListener('click', () => {
+  if (!confirm('全員の名前を名前置き場へ戻しますか？')) return;
+  clean(); select(null);
+  for (const tag of document.querySelectorAll('.names > .tag')) pool.querySelector('.names').append(tag);
+  update();
+});
+const rosterDialog = document.getElementById('roster-dialog');
+const rosterInput = document.getElementById('roster-input');
+const rosterError = document.getElementById('roster-error');
+document.getElementById('edit-roster').addEventListener('click', () => {
+  clean(); select(null);
+  rosterInput.value = athletes.join('\n');
+  rosterError.textContent = '';
+  rosterDialog.showModal();
+});
+document.getElementById('cancel-roster').addEventListener('click', () => rosterDialog.close());
+document.getElementById('save-roster').addEventListener('click', () => {
+  const next = rosterInput.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+  if (new Set(next).size !== next.length) {
+    rosterError.textContent = '同じ名前が重複しています。区別できる名前に変更してください。';
+    return;
+  }
+  const existing = new Map([...document.querySelectorAll('.names > .tag')].map(tag => [tag.textContent, tag]));
+  const keep = new Set(next);
+  const removed = athletes.filter(name => !keep.has(name));
+  if (removed.length && !confirm(`${removed.length}人を名簿から削除しますか？`)) return;
+  clean(); select(null);
+  for (const [name, tag] of existing) if (!keep.has(name)) tag.remove();
+  for (const name of next) if (!existing.has(name)) pool.querySelector('.names').append(createTag(name));
+  athletes = next;
+  try {
+    localStorage.setItem(ROSTER_KEY, JSON.stringify(athletes));
+    storageWarning = '';
+  } catch (error) {
+    storageWarning = '名簿を端末に保存できませんでした。現在の画面にのみ反映されています。';
+    alert(storageWarning);
+  }
+  // 未選択の札は名簿順に整列。配置済みの札は元のグループを維持する。
+  const poolNames = pool.querySelector('.names');
+  const poolTags = new Map([...poolNames.querySelectorAll('.tag')].map(tag => [tag.textContent, tag]));
+  for (const name of athletes) if (poolTags.has(name)) poolNames.append(poolTags.get(name));
+  update(); rosterDialog.close();
+  status.textContent = storageWarning || '名簿を保存しました。';
+});
+const paceDialog = document.getElementById('pace-dialog');
+const paceFields = document.getElementById('pace-fields');
+const paceError = document.getElementById('pace-error');
+function renumberPaces() {
+  paceFields.style.gridTemplateRows = `repeat(${Math.max(1,Math.ceil(paceFields.children.length/2))}, minmax(36px,auto))`;
+  [...paceFields.children].forEach((row,i) => {
+    row.querySelector('.pace-index').textContent = i+1;
+    row.querySelector('input').setAttribute('aria-label', `ペース ${i+1}（秒）`);
+    row.querySelector('button').setAttribute('aria-label', `ペース ${i+1}を削除`);
+  });
+}
+function appendPace(value='', focus=false) {
+  if (paceFields.children.length >= 100) { paceError.textContent = 'ペースは100個以内にしてください。'; return; }
+  const row = document.createElement('div'); row.className = 'pace-entry';
+  const index = document.createElement('span'); index.className = 'pace-index';
+  const input = document.createElement('input'); input.type='number'; input.min='1'; input.max='600'; input.step='1'; input.inputMode='numeric'; input.placeholder='秒'; input.value=value;
+  const remove = document.createElement('button'); remove.type='button'; remove.textContent='×';
+  remove.addEventListener('click', () => { row.remove(); renumberPaces(); paceError.textContent=''; });
+  row.append(index,input,remove); paceFields.append(row); renumberPaces();
+  if (focus) { input.focus(); row.scrollIntoView({block:'nearest'}); }
+}
+document.getElementById('edit-pace').addEventListener('click', () => {
+  clean(); select(null);
+  paceFields.replaceChildren(); laps.forEach(n=>appendPace(n));
+  paceError.textContent = ''; paceDialog.showModal();
+});
+document.getElementById('add-pace').addEventListener('click', () => appendPace('',true));
+document.getElementById('cancel-pace').addEventListener('click', () => paceDialog.close());
+document.getElementById('save-pace').addEventListener('click', () => {
+  const values = [...paceFields.querySelectorAll('input')].map(el=>el.valueAsNumber);
+  if (!values.length || !values.every(n=>Number.isInteger(n) && n>=1 && n<=600)) {
+    paceError.textContent='ペースを1つ以上、1〜600秒の整数で入力してください。空欄は×で削除できます。'; return;
+  }
+  if (new Set(values).size !== values.length) { paceError.textContent='同じペースが重複しています。'; return; }
+  const next = new Set(values.map(n=>`${n}秒`));
+  const removed = [...board.querySelectorAll('.zone')].filter(z=>!next.has(z.dataset.zone)).reduce((n,z)=>n+z.querySelectorAll('.tag').length,0);
+  if (removed && !confirm(`新しい設定にないペースの${removed}人を名前置き場へ戻しますか？`)) return;
+  clean(); select(null); laps=values;
+  rebuildBoard(); paceDialog.close();
+});
+const now = new Date();
+document.getElementById('practice-date').value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+rebuildBoard();
+if (storageWarning) status.textContent = storageWarning;
+</script>
+<script>
+(async () => {
+  const status = document.getElementById('offline-status');
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+    status.textContent = 'オフライン準備には HTTPS が必要です';
+    return;
+  }
+  let timer = setTimeout(() => { status.textContent = 'オフライン準備未完了：オンラインで再読み込みしてください'; }, 15000);
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+    const update = () => {
+      if (navigator.serviceWorker.controller) {
+        clearTimeout(timer);
+        status.textContent = 'オフライン利用可能';
+      }
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', update);
+    update();
+  } catch (e) {
+    clearTimeout(timer);
+    status.textContent = 'オフライン準備に失敗：オンラインで再読み込みしてください';
+  }
+})();
+</script>
+</body>
+</html>
